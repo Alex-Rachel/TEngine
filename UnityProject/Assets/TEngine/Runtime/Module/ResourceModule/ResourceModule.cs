@@ -849,24 +849,26 @@ namespace TEngine
                 return assetObject.Target as UnityEngine.Object;
             }
 
+            AssetHandle handle = null;
             _assetLoadingList.Add(assetObjectKey);
+            try
+            {
+                handle = GetHandleAsync(location, assetType, packageName);
+                bool cancelled = await handle.ToUniTask(cancellationToken: cancellationToken)
+                    .AttachExternalCancellation(cancellationToken).SuppressCancellationThrow();
+                if (cancelled) return null;
 
-            AssetHandle handle = GetHandleAsync(location, assetType, packageName);
-            bool cancelOrFailed = await handle.ToUniTask(cancellationToken: cancellationToken).AttachExternalCancellation(cancellationToken).SuppressCancellationThrow();
-
-            if (cancelOrFailed)
+                var asset = handle.AssetObject;
+                assetObject = AssetObject.Create(assetObjectKey, asset, handle, this);
+                _assetPool.Register(assetObject, true);
+                handle = null; // 注册成功后由资源池释放句柄。
+                return asset;
+            }
+            finally
             {
                 _assetLoadingList.Remove(assetObjectKey);
-                handle.Dispose();
-                return null;
+                if (handle is { IsValid: true }) handle.Dispose();
             }
-
-            assetObject = AssetObject.Create(assetObjectKey, handle.AssetObject, handle, this);
-            _assetPool.Register(assetObject, true);
-
-            _assetLoadingList.Remove(assetObjectKey);
-
-            return handle.AssetObject;
         }
 
         public async UniTask<GameObject> LoadGameObjectAsync(string location, Transform parent = null, CancellationToken cancellationToken = default, string packageName = "")
@@ -893,32 +895,32 @@ namespace TEngine
                 return AssetsReference.Instantiate(assetObject.Target as GameObject, parent, this).gameObject;
             }
 
+            AssetHandle handle = null;
             _assetLoadingList.Add(assetObjectKey);
+            try
+            {
+                handle = GetHandleAsync<GameObject>(location, packageName: packageName);
+                bool cancelled = await handle.ToUniTask().AttachExternalCancellation(cancellationToken).SuppressCancellationThrow();
+                if (cancelled) return null;
 
-            AssetHandle handle = GetHandleAsync<GameObject>(location, packageName: packageName);
-
-            bool cancelOrFailed = await handle.ToUniTask().AttachExternalCancellation(cancellationToken).SuppressCancellationThrow();
-
-            if (cancelOrFailed)
+                var asset = handle.AssetObject as GameObject;
+                GameObject gameObject = AssetsReference.Instantiate(asset, parent, this).gameObject;
+                assetObject = AssetObject.Create(assetObjectKey, asset, handle, this);
+                _assetPool.Register(assetObject, true);
+                handle = null; // 注册成功后由资源池释放句柄。
+#if UNITY_EDITOR&&EditorFixedMaterialShader
+                if (PlayMode!=EPlayMode.EditorSimulateMode)
+                {
+                    Utility.MaterialHelper.FixedMaterialShader_All(gameObject.transform);
+                }
+#endif
+                return gameObject;
+            }
+            finally
             {
                 _assetLoadingList.Remove(assetObjectKey);
-                handle.Dispose();
-                return null;
+                if (handle is { IsValid: true }) handle.Dispose();
             }
-
-            GameObject gameObject = AssetsReference.Instantiate(handle.AssetObject as GameObject, parent, this).gameObject;
-
-            assetObject = AssetObject.Create(assetObjectKey, handle.AssetObject, handle, this);
-            _assetPool.Register(assetObject, true);
-
-            _assetLoadingList.Remove(assetObjectKey);
-#if UNITY_EDITOR&&EditorFixedMaterialShader
-            if (PlayMode!=EPlayMode.EditorSimulateMode)
-            {
-                Utility.MaterialHelper.FixedMaterialShader_All(gameObject.transform);
-            }
-#endif
-            return gameObject;
         }
 
         #endregion
